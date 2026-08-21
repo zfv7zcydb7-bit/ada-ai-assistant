@@ -1,0 +1,11 @@
+jarvis_crash.log
+.env
+.venv/
+__pycache__/
+*.pyc
+models/
+*.mp3
+*.wav
+.test_*
+.cursor/jarvis-inbox.md
+.cursor/jarvis-evolve.md

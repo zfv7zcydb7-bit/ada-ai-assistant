@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "command": ".venv/Scripts/python.exe .cursor/hooks/jarvis_health_session.py",
+        "timeout": 25
+      }
+    ]
+  }
+}

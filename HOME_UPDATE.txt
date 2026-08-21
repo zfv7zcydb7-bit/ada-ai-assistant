@@ -1,0 +1,31 @@
+Ada 2.3 屋企升級（2026-08-21）
+================================
+
+呢個包係源碼，用來覆蓋家用 Ada。
+冇打包：.env、Whisper 模型、venv、公司專案記憶（HKUST / NRB3 / FSD 等）。
+
+步驟
+----
+1. 停屋企 Ada。
+2. 解壓呢個 zip（或由 D:\Ada AI Assistant\backups\Ada-2.3-* 複製）。
+3. 用入面嘅檔覆蓋家用 Ada 源碼目錄：
+     jarvis\
+     scripts\
+     .cursor\
+     requirements.txt
+     CHANGELOG.md
+     VERSION
+     .env.example
+   其餘根目錄檔一齊覆蓋都得。
+4. 唔好覆蓋屋企 .env（繼續 JARVIS_PROVIDER=grokcli）。
+5. 唔好覆蓋 D:\Ada AI Assistant（或你屋企記憶目錄）。
+6. 如有新依賴：
+     .venv\Scripts\python.exe -m pip install -r requirements.txt
+7. 用 scripts\start_jarvis.ps1 啟動。HUD 應顯示 2.3。
+
+今次源碼重點
+------------
+- 簡單閒聊走快答；複雜任務多源驗證
+- Cursor CLI 簡單問答用 --mode ask
+- 光球對話欄可拖大、有分頁
+- 縮小掣貼近光環

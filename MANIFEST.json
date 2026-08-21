@@ -1,0 +1,25 @@
+﻿{
+    "label":  "Ada-2.3",
+    "version":  "2.3.0",
+    "backed_up":  "2026-08-21 08:23:11",
+    "source":  "C:\\Users\\user\\AI Agentic\\Jarvis",
+    "destination":  "D:\\Ada AI Assistant\\backups\\Ada-2.3-20260821-0823",
+    "excluded":  {
+                     "dirs":  [
+                                  ".venv",
+                                  "models",
+                                  "__pycache__",
+                                  ".git",
+                                  ".pytest_cache"
+                              ],
+                     "cursor_skills_keep":  [
+                                                "template",
+                                                "jarvis-invoice"
+                                            ],
+                     "files":  [
+                                   ".env",
+                                   "jarvis_crash.log"
+                               ]
+                 },
+    "note":  "Restore: copy back over the Jarvis repo. Do not copy .env from backup (none included). AAS bulk skills not in this body pack (keep template + jarvis-invoice). On company PC use Copilot CLI ??see scripts/setup_company_pc.ps1"
+}

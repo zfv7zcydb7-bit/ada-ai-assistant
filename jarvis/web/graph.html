@@ -1,0 +1,1403 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Ada 2.3 · Neural Graph</title>
+<style>
+  :root {
+    --bg: #02040a;
+    --cyan: #4fd2ff;
+    --crimson: #c45a6a;
+    --text: #d7eef8;
+    --muted: #7d93a3;
+    --panel: rgba(6,10,22,.62);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font-family: "Segoe UI", "Microsoft JhengHei", sans-serif; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+  canvas.grabbing { cursor: grabbing; }
+  .panel {
+    position: absolute; top: 16px; width: 340px; background: var(--panel);
+    border: 1px solid rgba(79,210,255,.18); border-radius: 12px;
+    padding: 12px 12px 10px; backdrop-filter: blur(16px);
+    box-shadow: 0 0 40px rgba(0,0,0,.35); z-index: 2;
+  }
+  .left { left: 16px; max-height: calc(100vh - 110px); overflow: hidden; display: flex; flex-direction: column; }
+  body.wide-side .panel.left { width: min(580px, 48vw); }
+  body.wide-side .bottom { left: min(612px, calc(48vw + 32px)); }
+  .right { right: 16px; text-align: center; }
+  h1 { font-size: 12px; letter-spacing: .18em; color: var(--cyan); margin: 0 0 8px; font-weight: 600; }
+  .stat { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+  .hub { font-size: 12px; display: flex; justify-content: space-between; padding: 3px 0; color: #b8d4e0; }
+  .hub b { color: var(--cyan); font-weight: 500; }
+  .insp { min-height: 52px; font-size: 12px; color: #9ec4d4; line-height: 1.45; margin: 8px 0 12px; }
+  .insp strong { color: #fff; display: block; margin-bottom: 4px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; margin: 3px 8px 3px 0; font-size: 11px; color: var(--muted); cursor: pointer; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .hud-ring {
+    width: 168px; height: 168px; margin: 8px auto 10px; border-radius: 50%;
+    background:
+      radial-gradient(circle at 50% 50%, rgba(196,90,106,.15), transparent 55%),
+      conic-gradient(from 210deg, transparent 0 40deg, var(--cyan) 40deg 48deg, transparent 48deg 100%);
+    box-shadow: 0 0 28px rgba(79,210,255,.25), inset 0 0 24px rgba(79,210,255,.12);
+    display: grid; place-items: center; position: relative;
+  }
+  .hud-ring::after {
+    content: ""; position: absolute; inset: 10px; border-radius: 50%;
+    border: 1px solid rgba(79,210,255,.35);
+  }
+  .hud-name { font-size: 22px; letter-spacing: .28em; color: #fff; font-weight: 600; }
+  .online { font-size: 11px; letter-spacing: .3em; color: #6dffb0; margin-top: 4px; }
+  .badge {
+    display: inline-block; margin-top: 8px; padding: 3px 10px; border-radius: 999px;
+    border: 1px solid rgba(79,210,255,.4); font-size: 11px; letter-spacing: .12em; color: var(--cyan);
+  }
+  .hw { text-align: left; font-size: 11px; color: var(--muted); margin-top: 12px; line-height: 1.5; }
+  .bottom {
+    position: absolute; left: 372px; right: 300px; bottom: 18px;
+    display: flex; flex-direction: column; align-items: center; gap: 8px; z-index: 2;
+  }
+  .chat-dock {
+    width: min(720px, 100%); height: 200px;
+    display: flex; flex-direction: column;
+    background: var(--panel);
+    border: 1px solid rgba(79,210,255,.18); border-radius: 12px;
+    overflow: hidden; backdrop-filter: blur(16px);
+    box-shadow: 0 0 40px rgba(0,0,0,.35);
+  }
+  .chat-resize {
+    flex-shrink: 0; height: 12px; cursor: ns-resize;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(79,210,255,.05);
+    touch-action: none; user-select: none;
+  }
+  .chat-resize::after {
+    content: ""; width: 42px; height: 3px; border-radius: 99px;
+    background: rgba(79,210,255,.45);
+  }
+  .chat-resize:hover::after { background: var(--cyan); }
+  .ask-row { width: min(720px, 100%); display: flex; align-items: stretch; gap: 8px; }
+  .cmd {
+    flex: 1; background: rgba(6,12,22,.78); border: 1px solid rgba(79,210,255,.28);
+    border-radius: 16px; padding: 10px 16px; color: var(--text); outline: none; font-size: 14px;
+    font-family: inherit; line-height: 1.45; resize: none; min-height: 44px; max-height: 160px;
+  }
+  textarea.cmd::placeholder { color: #5d7382; }
+  .mute-btn {
+    flex-shrink: 0; min-width: 64px; border-radius: 16px; cursor: pointer; font-family: inherit;
+    font-size: 12px; letter-spacing: .08em; color: var(--cyan);
+    background: rgba(6,12,22,.78); border: 1px solid rgba(79,210,255,.4);
+  }
+  .mute-btn.on { color: #c45a6a; border-color: rgba(196,90,106,.55); background: rgba(196,90,106,.12); }
+  .subtitle { font-size: 13px; color: #c5e7f3; text-shadow: 0 0 12px rgba(79,210,255,.4); min-height: 1.2em; text-align: center; }
+  .pan-hint { font-size: 11px; color: #6d8494; letter-spacing: .06em; }
+  .forces { margin-top: 8px; font-size: 11px; color: var(--muted); }
+  input[type=range] { width: 100%; accent-color: var(--cyan); }
+  .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
+  .tabs button {
+    flex: 1 1 28%; min-width: 52px; background: transparent; color: var(--muted);
+    border: 1px solid rgba(79,210,255,.18); border-radius: 8px; padding: 5px 2px;
+    font-size: 10px; letter-spacing: .08em; cursor: pointer;
+  }
+  .tabs button.on { color: var(--cyan); border-color: rgba(79,210,255,.55); background: rgba(79,210,255,.08); }
+  .tabs button.alert { color: #6dffb0; border-color: rgba(109,255,176,.45); }
+  .tab-body { overflow: auto; flex: 1; min-height: 0; }
+  .tab-body[hidden] { display: none !important; }
+  .chatlog { display: flex; flex-direction: column; gap: 8px; padding: 6px 10px 10px;
+    flex: 1; min-height: 0; overflow: auto; }
+  .msg { border-radius: 10px; padding: 8px 10px; font-size: 12px; line-height: 1.45; }
+  .msg.user { background: rgba(79,210,255,.1); border: 1px solid rgba(79,210,255,.16); }
+  .msg.ada.live { border-color: rgba(79,210,255,.4); }
+  .msg .who { font-size: 10px; letter-spacing: .08em; color: var(--cyan); margin-bottom: 4px; }
+  .msg.ada .who { color: #7ecbff; }
+  .msg .txt { white-space: pre-wrap; word-break: break-word; color: #d7eef8; }
+  .msg .txt.md { white-space: normal; }
+  .md h1, .md h2, .md h3 { color: var(--cyan); font-size: 13px; letter-spacing: .06em; margin: 10px 0 6px; font-weight: 650; }
+  .md p { margin: 0 0 8px; }
+  .md ul, .md ol { margin: 4px 0 8px; padding-left: 18px; }
+  .md li { margin: 2px 0; }
+  .md-table { overflow-x: auto; margin: 8px 0; }
+  .md table { border-collapse: collapse; width: 100%; font-size: 11px; }
+  .md th, .md td { border: 1px solid rgba(79,210,255,.22); padding: 5px 7px; text-align: left; vertical-align: top; }
+  .md th { background: rgba(79,210,255,.12); color: var(--cyan); font-weight: 600; }
+  .md tr:nth-child(even) td { background: rgba(255,255,255,.03); }
+  .md pre { background: #071018; border: 1px solid rgba(79,210,255,.16); border-radius: 8px; padding: 8px; overflow-x: auto; font-size: 11px; }
+  .md code { font-family: Consolas, "Cascadia Mono", "Microsoft JhengHei", monospace; font-size: 11px; }
+  .md p code { background: rgba(79,210,255,.1); padding: 1px 4px; border-radius: 4px; }
+  .md a { color: var(--cyan); }
+  .mem-item {
+    display: flex; align-items: flex-start; gap: 8px; font-size: 12px; color: #c5e7f3;
+    padding: 7px 0; border-bottom: 1px solid rgba(79,210,255,.08);
+  }
+  .mem-item span { flex: 1; word-break: break-word; }
+  .mem-item button, .mini {
+    background: transparent; color: #c45a6a; border: 1px solid rgba(196,90,106,.4);
+    border-radius: 6px; font-size: 10px; padding: 3px 7px; cursor: pointer; flex-shrink: 0;
+  }
+  .row { display: flex; gap: 6px; margin-top: 8px; }
+  .row input {
+    flex: 1; background: rgba(6,12,20,.85); border: 1px solid rgba(79,210,255,.25);
+    border-radius: 8px; padding: 7px 8px; color: var(--text); font-size: 12px; outline: none;
+  }
+  .row button.add {
+    background: rgba(79,210,255,.12); color: var(--cyan); border: 1px solid rgba(79,210,255,.4);
+    border-radius: 8px; padding: 7px 10px; cursor: pointer; font-size: 12px;
+  }
+  .hint { font-size: 11px; color: var(--muted); margin: 4px 0 8px; }
+  .flash { color: #9be7ff; font-size: 11px; min-height: 1.2em; margin-top: 6px; }
+  .svc {
+    border: 1px solid rgba(79,210,255,.16); border-radius: 10px;
+    padding: 10px; margin-bottom: 8px; text-align: left;
+  }
+  .svc .top { display: flex; align-items: center; gap: 8px; }
+  .svc .name { color: #fff; font-size: 13px; font-weight: 600; }
+  .svc .kind { font-size: 10px; color: var(--muted); letter-spacing: .08em; }
+  .svc .meta { color: #9ec4d4; font-size: 11px; margin: 6px 0 8px; word-break: break-all; }
+  .svc .acts { display: flex; gap: 6px; flex-wrap: wrap; }
+  .svc .acts button {
+    background: rgba(79,210,255,.12); color: var(--cyan);
+    border: 1px solid rgba(79,210,255,.35); border-radius: 6px;
+    font-size: 11px; padding: 4px 8px; cursor: pointer;
+  }
+  .svc .acts button.warn { color: #c45a6a; border-color: rgba(196,90,106,.4); background: transparent; }
+  .svc .acts button.on { color: #6dffb0; border-color: rgba(109,255,176,.45); }
+  .sec { font-size: 11px; letter-spacing: .12em; color: var(--cyan); margin: 12px 0 6px; }
+  .job-int { width: 64px; background: rgba(6,12,20,.85); border: 1px solid rgba(79,210,255,.25);
+    border-radius: 6px; padding: 3px 6px; color: var(--text); font-size: 11px; }
+  .brief-q { color: #9ec4d4; font-size: 12px; margin-bottom: 10px; }
+  .brief-body { font-size: 13px; line-height: 1.55; word-break: break-word; }
+  .brief-body.md { white-space: normal; }
+  .brief-links { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+  .brief-links a, .brief-links button {
+    display: block; text-align: left; text-decoration: none;
+    background: rgba(79,210,255,.1); color: var(--cyan);
+    border: 1px solid rgba(79,210,255,.28); border-radius: 8px;
+    font-size: 12px; padding: 8px 10px; cursor: pointer;
+  }
+  .trace-now { font-size: 11px; color: var(--cyan); margin-top: 8px; min-height: 1.3em; letter-spacing: .04em; }
+  .trace-log { font-size: 12px; line-height: 1.45; }
+  .trace-item { padding: 7px 0; border-bottom: 1px solid rgba(79,210,255,.08); color: #9ec4d4; }
+  .trace-item .k { color: var(--muted); font-size: 10px; letter-spacing: .08em; margin-right: 6px; }
+  .trace-item .clock { color: #6d8494; font-size: 10px; margin-right: 8px; font-variant-numeric: tabular-nums; }
+  .trace-item .ttl { color: #d7eef8; }
+  .trace-item .meta { color: #7d93a3; font-size: 11px; margin: 3px 0 0 52px; word-break: break-word; white-space: pre-wrap; line-height: 1.4; }
+  .trace-item.thought { color: #7d93a3; }
+  .trace-item.thought .ttl { color: #7d93a3; }
+  .trace-item.edit .ttl, .trace-item.write .ttl { color: #d7eef8; }
+  .trace-item.search .ttl, .trace-item.bash .ttl { color: #7ecbff; }
+  .trace-item.result .ttl { color: #c9a0ff; }
+  .trace-item.done { color: #6dffb0; }
+  .trace-item.done .ttl { color: #6dffb0; }
+  .trace-item.error { color: #c45a6a; }
+  .trace-item.error .ttl { color: #c45a6a; }
+</style>
+</head>
+<body>
+<canvas id="g"></canvas>
+<aside class="panel left">
+  <div class="tabs">
+    <button data-tab="graph" class="on">圖譜</button>
+    <button data-tab="mem">記憶</button>
+    <button data-tab="conn">連線</button>
+    <button data-tab="auto">自動化</button>
+    <button data-tab="trace" id="tabTraceBtn">過程</button>
+    <button data-tab="brief" id="tabBriefBtn">總結</button>
+  </div>
+  <div class="tab-body" id="tab-graph">
+    <h1>INSPECTOR</h1>
+    <div class="stat" id="stats">— nodes / — connections</div>
+    <div class="insp" id="insp">點選一個節點。</div>
+    <h1>TOP HUBS</h1>
+    <div id="hubs"></div>
+    <div class="forces">
+      斥力 <input id="repel" type="range" min="20" max="180" value="78">
+      連線長 <input id="linklen" type="range" min="20" max="140" value="52">
+    </div>
+  </div>
+  <div class="tab-body" id="tab-mem" hidden>
+    <h1>冷記憶</h1>
+    <div class="hint">一句一件事。刪除即時生效。</div>
+    <div id="facts"></div>
+    <div class="row">
+      <input id="factIn" placeholder="新增冷記憶…" />
+      <button class="add" id="factAdd">添加</button>
+    </div>
+    <h1 style="margin-top:16px">路徑記憶</h1>
+    <div class="hint">資料夾或檔案完整路徑，Ada 思考時可以讀。</div>
+    <div id="paths"></div>
+    <div class="row">
+      <input id="pathIn" placeholder="D:\Projects\foo" />
+    </div>
+    <div class="row">
+      <input id="pathNote" placeholder="備註（可選）" />
+      <button class="add" id="pathAdd">添加路徑</button>
+    </div>
+    <h1 style="margin-top:16px">Cookie／快取</h1>
+    <div class="hint">處理過嘅問題做法。同類問題走捷徑。即時狀態唔會直接覆誦舊答案。</div>
+    <div id="cookies"></div>
+    <div class="row">
+      <button class="add" id="cookieClear">清空 Cookie</button>
+    </div>
+    <div class="flash" id="memFlash"></div>
+  </div>
+  <div class="tab-body" id="tab-conn" hidden>
+    <h1>已鏈接服務</h1>
+    <div class="hint">Connect／重新驗證會開瀏覽器或本機程式。狀態約幾秒刷新一次。</div>
+    <div id="conns"></div>
+    <div class="flash" id="connFlash"></div>
+  </div>
+  <div class="tab-body" id="tab-auto" hidden>
+    <h1>管家自動化</h1>
+    <div class="hint">開關唔使重啟。自訂提醒可以添加／移除。GitHub 技能要批准先下載，Norton 掃過先裝。</div>
+    <div id="autoNorton"></div>
+    <div class="sec">內建／自訂任務</div>
+    <div id="autoJobs"></div>
+    <div class="row">
+      <input id="autoName" placeholder="提醒名稱，例如飲水" />
+    </div>
+    <div class="row">
+      <input id="autoEvery" type="number" min="1" placeholder="間隔（分鐘）" />
+      <button class="add" id="autoAdd">添加提醒</button>
+    </div>
+    <div class="row">
+      <input id="autoMsg" placeholder="朗讀內容（可留空）" />
+    </div>
+    <div class="sec">待批准技能</div>
+    <div class="hint" id="autoExcelHint">Excel 會寫去 D 盤 workbooks。</div>
+    <div class="row">
+      <button class="add" id="skillHunt">去 GitHub 搵</button>
+      <button class="add" id="openSkillXlsx">打開 Excel</button>
+    </div>
+    <div id="autoSkills"></div>
+    <div class="flash" id="autoFlash"></div>
+  </div>
+  <div class="tab-body" id="tab-trace" hidden>
+    <h1>處理過程</h1>
+    <div class="hint">逐步顯示：思考、用咩工具、搜邊度、指令結果。完整 log 喺 Ada AI Assistant\\logs\\trace-日期.md</div>
+    <div class="trace-now" id="traceHead">待命</div>
+    <div class="trace-log" id="traceLog"></div>
+  </div>
+  <div class="tab-body" id="tab-brief" hidden>
+    <h1 id="briefTitle">總結</h1>
+    <div class="hint" id="briefHint">深度分析、搜尋結果同相關連結會出現喺呢度，唔會再彈額外視窗。</div>
+    <div class="brief-q" id="briefQ"></div>
+    <div class="brief-body" id="briefBody"></div>
+    <div class="brief-links" id="briefLinks"></div>
+  </div>
+</aside>
+<aside class="panel right">
+  <div class="hud-ring">
+    <div>
+      <div class="hud-name">A.D.A.</div>
+      <div class="online" id="hudVer">ONLINE · 2.3</div>
+    </div>
+  </div>
+  <div class="badge" id="model">GROKCLI</div>
+  <div class="trace-now" id="traceNow">待命</div>
+  <div class="hw" id="hw"></div>
+  <h1 style="margin-top:14px">FILTER</h1>
+  <div class="legend" id="legend"></div>
+</aside>
+<div class="bottom">
+  <div class="chat-dock" id="chatDock">
+    <div class="chat-resize" id="chatResize" title="拖動調整高度 · 雙擊縮放"></div>
+    <div class="chatlog" id="chatlog"></div>
+  </div>
+  <div class="subtitle" id="sub">Ada neural graph · D:\Ada AI Assistant</div>
+  <div class="ask-row">
+    <textarea class="cmd" id="cmd" rows="2" placeholder="Ask Ada · Enter 發送 · Shift+Enter 換行"></textarea>
+    <button type="button" class="mute-btn" id="muteBtn" title="靜音：唔播讀，只顯示文字">播讀</button>
+  </div>
+  <div class="pan-hint">中鍵拖移宇宙 · 滾輪縮放 · 左鍵選節點</div>
+</div>
+<script>
+const COLORS = {
+  router: "#4fd2ff",
+  wiki: "#f0a05a",
+  concepts: "#e6d35a",
+  suites: "#b07cff",
+  skills: "#7ecbff",
+  tools: "#ff7ab0",
+  worlds: "#5dcc7a",
+  cosmos: "#c9a0ff",
+  notes: "#3d8f6a",
+  files: "#8a97a3",
+  hardware: "#d8f4ff",
+  super: "#9be7ff",
+};
+const LABELS = {
+  router: "Router", wiki: "Wiki", concepts: "Concepts", suites: "Suites",
+  skills: "Skills", tools: "Tools", worlds: "Worlds", cosmos: "Cosmos",
+  notes: "Notes", files: "Files", hardware: "Hardware",
+};
+const canvas = document.getElementById("g");
+const ctx = canvas.getContext("2d");
+let W = 0, H = 0, nodes = [], links = [], hidden = new Set();
+let selected = null, hover = null;
+let repel = 78, linkLen = 52;
+let camX = 0, camY = 0, camS = 1, camXT = 0, camYT = 0, camST = 1;
+let lastFocusTs = 0;
+let trafficSeq = 0;
+let adaState = "idle";
+let liveBranch = [];
+let liveKind = "think";
+let panning = false, panLastX = 0, panLastY = 0;
+let streamState = { seq: 0, user: "", body: "", done: true };
+let brainLabel = "Ada";
+let ttsMuted = false;
+
+const STARS = Array.from({ length: 320 }, () => ({
+  x: Math.random(),
+  y: Math.random(),
+  z: Math.random(),
+  r: 0.35 + Math.random() * 1.55,
+  tw: Math.random() * Math.PI * 2,
+  c: Math.random() < 0.1 ? [186, 140, 255] : Math.random() < 0.22 ? [79, 210, 255] : [220, 235, 255],
+}));
+const NEBULAE = [
+  { x: 0.22, y: 0.28, r: 0.46, c: [72, 28, 140], a: 0.22 },
+  { x: 0.78, y: 0.62, r: 0.42, c: [12, 70, 150], a: 0.2 },
+  { x: 0.52, y: 0.18, r: 0.32, c: [130, 30, 90], a: 0.14 },
+  { x: 0.4, y: 0.78, r: 0.3, c: [20, 90, 110], a: 0.12 },
+];
+
+function applyCam() {
+  camS += (camST - camS) * 0.08;
+  camX += (camXT - camX) * 0.08;
+  camY += (camYT - camY) * 0.08;
+}
+function focusTo(n) {
+  if (!n) return;
+  selected = n;
+  n.val = Math.max(n.val || 6, 24);
+  camST = 2.15;
+  camXT = W/2 - n.x * camST;
+  camYT = H/2 - n.y * camST;
+  const el = document.getElementById("insp");
+  el.innerHTML = `<strong>${n.label}</strong>${n.meta || n.group || ""}`;
+  document.getElementById("sub").textContent = "節點放大：" + n.label;
+}
+
+function resize() {
+  W = canvas.width = innerWidth * devicePixelRatio;
+  H = canvas.height = innerHeight * devicePixelRatio;
+  canvas.style.width = innerWidth + "px";
+  canvas.style.height = innerHeight + "px";
+}
+addEventListener("resize", resize);
+resize();
+
+function groupOf(n) { return n.group || n.type || "files"; }
+function colorOf(n) { return COLORS[groupOf(n)] || COLORS.files; }
+
+let lastBriefSeq = 0;
+let lastTraceSeq = 0;
+const TAB_IDS = ["graph", "mem", "conn", "auto", "trace", "brief"];
+
+function selectTab(id) {
+  document.querySelectorAll(".tabs button").forEach(b => {
+    b.classList.toggle("on", b.dataset.tab === id);
+    if (id === "brief") b.classList.remove("alert");
+    if (id === "trace") b.classList.remove("alert");
+  });
+  TAB_IDS.forEach(tid => {
+    const el = document.getElementById("tab-" + tid);
+    if (el) el.hidden = tid !== id;
+  });
+  if (id === "mem") loadMemory();
+  if (id === "conn") loadConnections();
+  if (id === "auto") loadAutomations();
+  if (id === "trace") loadTrace(false);
+  if (id === "brief") loadBrief(false);
+  document.body.classList.toggle("wide-side", id === "brief" || id === "auto" || id === "trace");
+}
+
+document.querySelector(".tabs").onclick = (e) => {
+  const btn = e.target.closest("button[data-tab]");
+  if (!btn) return;
+  selectTab(btn.dataset.tab);
+};
+
+async function loadGraph() {
+  const data = await (await fetch("/api/graph")).json();
+  const old = Object.fromEntries(nodes.map(n => [n.id, n]));
+  nodes = (data.nodes || []).map((n, i) => {
+    const prev = old[n.id];
+    const hub = old["super:cosmos"] || old["super:ada"];
+    const ang = i * 1.7;
+    return {
+      ...n,
+      x: prev ? prev.x : (hub ? hub.x + Math.cos(ang) * (90 + (i % 7) * 18) : W/2 + Math.cos(i) * 180),
+      y: prev ? prev.y : (hub ? hub.y + Math.sin(ang) * (70 + (i % 5) * 16) : H/2 + Math.sin(i * 1.7) * 140),
+      vx: prev ? prev.vx : 0,
+      vy: prev ? prev.vy : 0,
+      heat: prev ? prev.heat : (old[n.id] ? 0 : 1.1),
+    };
+  });
+  const byId = Object.fromEntries(nodes.map(n => [n.id, n]));
+  const oldFlow = new Map(links.map(l => [l.a.id + ">" + l.b.id, l]));
+  links = (data.links || []).map(l => {
+    const a = byId[l.source], b = byId[l.target];
+    const prev = a && b ? oldFlow.get(a.id + ">" + b.id) : null;
+    return { ...l, a, b, flow: prev ? prev.flow : 0, from: prev ? prev.from : null };
+  }).filter(l => l.a && l.b);
+  document.getElementById("stats").textContent =
+    `${data.stats.nodes} nodes / ${data.stats.links} connections`;
+  const deg = {};
+  for (const l of links) {
+    deg[l.a.id] = (deg[l.a.id] || 0) + 1;
+    deg[l.b.id] = (deg[l.b.id] || 0) + 1;
+  }
+  const hubs = Object.entries(deg).sort((a,b) => b[1]-a[1]).slice(0, 6);
+  document.getElementById("hubs").innerHTML = hubs.map(([id, d]) => {
+    const n = byId[id];
+    return `<div class="hub"><span>${n ? n.label : id}</span><b>${d}</b></div>`;
+  }).join("");
+  const used = new Set(nodes.map(groupOf));
+  document.getElementById("legend").innerHTML = Object.keys(LABELS).filter(k => used.has(k)).map(k =>
+    `<span data-g="${k}"><i class="dot" style="background:${COLORS[k]}"></i>${LABELS[k]}</span>`
+  ).join("");
+  document.getElementById("legend").onclick = (e) => {
+    const g = e.target.closest("span")?.dataset.g;
+    if (!g) return;
+    if (hidden.has(g)) hidden.delete(g); else hidden.add(g);
+  };
+}
+
+function findNode(pulse) {
+  if (!pulse) return null;
+  if (pulse.id) {
+    const exact = nodes.find(n => n.id === pulse.id);
+    if (exact) return exact;
+  }
+  const extra = String(pulse.extra || "");
+  if (extra) {
+    const hits = nodes.filter(n => {
+      const p = n.path || "";
+      return p && (extra.includes(p) || p.includes(extra));
+    });
+    if (hits.length) {
+      hits.sort((a, b) => String(b.path || "").length - String(a.path || "").length);
+      return hits[0];
+    }
+    const extraName = extra.replace(/\\/g, "/").split("/").filter(Boolean).pop() || "";
+    const stem = extraName.replace(/\.[^.]+$/, "");
+    if (stem) {
+      const byStem = nodes.find(n => String(n.label || "") === stem
+        || String(n.label || "").toLowerCase() === stem.toLowerCase());
+      if (byStem) return byStem;
+    }
+  }
+  const q = String(pulse.label || "").toLowerCase();
+  if (!q) return null;
+  const exactLabel = nodes.find(n => String(n.label || "").toLowerCase() === q);
+  if (exactLabel) return exactLabel;
+  return nodes.find(n => {
+    if (n.type === "super") return false;
+    const lab = String(n.label || "").toLowerCase();
+    return lab.length >= 2 && (lab.includes(q) || (q.length >= 2 && q.includes(lab)));
+  });
+}
+
+function linkOf(a, b) {
+  return links.find(l => (l.a === a && l.b === b) || (l.a === b && l.b === a));
+}
+
+function flowEdge(from, to, intensity, kind) {
+  if (!from || !to || from === to) return;
+  from.heat = Math.min(1.6, (from.heat || 0) + intensity * 0.5);
+  to.heat = Math.min(1.6, (to.heat || 0) + intensity);
+  const l = linkOf(from, to);
+  if (!l) return;
+  l.flow = Math.min(1, (l.flow || 0) + 0.58 * intensity);
+  l.from = from;
+  l.kind = kind || l.kind;
+}
+
+function bfsPath(from, toId) {
+  if (!from) return null;
+  if (from.id === toId) return [from];
+  const q = [[from]];
+  const seen = new Set([from.id]);
+  while (q.length) {
+    const path = q.shift();
+    const cur = path[path.length - 1];
+    for (const l of links) {
+      const other = l.a === cur ? l.b : l.b === cur ? l.a : null;
+      if (!other || seen.has(other.id)) continue;
+      if (hidden.has(groupOf(other))) continue;
+      const next = [...path, other];
+      if (other.id === toId) return next;
+      seen.add(other.id);
+      if (next.length < 8) q.push(next);
+    }
+  }
+  return null;
+}
+
+function flowChain(arr, intensity, kind) {
+  const ids = [];
+  const seq = (arr || []).filter(Boolean);
+  for (let i = 0; i < seq.length; i++) {
+    ids.push(seq[i].id);
+    if (i + 1 < seq.length) flowEdge(seq[i], seq[i + 1], intensity * (1 - i * 0.07), kind);
+  }
+  return ids;
+}
+
+function cosmosTopicNear(n) {
+  if (!n) return null;
+  if (n.group === "cosmos") return n;
+  const path = bfsPath(n, "super:cosmos");
+  if (path && path.length > 1) return path[0];
+  return null;
+}
+
+function boost(n, intensity, kind) {
+  if (!n) return;
+  n.heat = Math.min(1.6, (n.heat || 0) + intensity);
+  for (const l of links) {
+    if (l.a !== n && l.b !== n) continue;
+    const other = l.a === n ? l.b : l.a;
+    if (n.id === "super:tools" && (other.group === "wiki" || other.group === "cosmos")) continue;
+    if (other.id === "super:tools" && (n.group === "wiki" || n.group === "cosmos")) continue;
+    l.flow = Math.min(1, (l.flow || 0) + 0.42 * intensity);
+    l.from = n;
+    l.kind = kind || l.kind;
+  }
+}
+
+function applyOpFlow(n, kind, intensity) {
+  const ada = nodes.find(x => x.id === "super:ada");
+  const cosmos = nodes.find(x => x.id === "super:cosmos");
+  const vault = nodes.find(x => x.id === "super:vault");
+  const topic = cosmosTopicNear(n) || (n && n.group === "cosmos" ? n : null);
+  const op = kind || "read";
+  if (topic && cosmos) {
+    const toHub = bfsPath(topic, "super:cosmos") || [topic, cosmos];
+    let chain;
+    if (op === "read") chain = [...toHub, ada].filter(Boolean);
+    else chain = [ada, ...[...toHub].reverse()].filter(Boolean);
+    liveBranch = flowChain(chain, intensity, op);
+    liveKind = op;
+    if (n && n !== topic) boost(n, intensity * 0.6, op);
+    return;
+  }
+  if (cosmos && /^(read|write|create|integrate)$/.test(op)) {
+    const mid = n || vault || cosmos;
+    if (op === "read") liveBranch = flowChain([mid, vault, cosmos, ada].filter(Boolean), intensity, op);
+    else liveBranch = flowChain([ada, cosmos, vault, mid].filter(Boolean), intensity, op);
+    liveKind = op;
+    return;
+  }
+  boost(n, intensity, op);
+}
+
+function trickle(ids, amt) {
+  for (const id of ids) {
+    const n = nodes.find(nn => nn.id === id);
+    if (n) boost(n, amt, liveKind || "think");
+  }
+}
+
+function applyMuteUi(on) {
+  ttsMuted = !!on;
+  const btn = document.getElementById("muteBtn");
+  if (!btn) return;
+  btn.classList.toggle("on", ttsMuted);
+  btn.textContent = ttsMuted ? "靜音" : "播讀";
+  btn.title = ttsMuted ? "而家靜音（唔播讀）。撳返開播讀。" : "撳呢度靜音，唔播讀。";
+}
+
+async function loadStatus() {
+  try {
+    const s = await (await fetch("/api/status")).json();
+    brainLabel = s.brain_label || ((s.provider || "Ada") + "").replace(/cli$/i, " CLI");
+    const ver = s.version || "2.3";
+    document.title = `Ada ${ver} · Neural Graph`;
+    const hudVer = document.getElementById("hudVer");
+    if (hudVer) hudVer.textContent = `ONLINE · ${ver}`;
+    document.getElementById("model").textContent =
+      `ADA ${ver} · ${(s.provider || "").toUpperCase() || "ADA"}`;
+    const hw = s.hardware || {};
+    document.getElementById("hw").innerHTML =
+      `CPU ${hw.cpu_pct ?? "—"}%<br>RAM ${hw.ram_pct ?? "—"}%<br>GPU ${hw.gpu?.name || "—"}`;
+    if (s.last) document.getElementById("sub").textContent = s.last;
+    if (s.name) {
+      const el = document.querySelector(".hud-name");
+      if (el) el.textContent = s.name;
+    }
+    const cmd = document.getElementById("cmd");
+    if (cmd) cmd.placeholder = `Ask Ada（${brainLabel}）· Enter 發送 · Shift+Enter 換行`;
+    applyMuteUi(!!s.mute);
+    adaState = s.state || adaState;
+  } catch {}
+}
+
+let chatJumpLatest = true;
+
+function scrollChatLatest() {
+  const box = document.getElementById("chatlog");
+  if (!box) return;
+  const go = () => { box.scrollTop = box.scrollHeight; };
+  go();
+  requestAnimationFrame(() => {
+    go();
+    requestAnimationFrame(go);
+  });
+}
+
+function chatNearBottom() {
+  const box = document.getElementById("chatlog");
+  if (!box) return true;
+  return box.scrollHeight - box.scrollTop - box.clientHeight < 64;
+}
+
+async function loadChat(forceLatest) {
+  try {
+    const data = await (await fetch("/api/chat?limit=80")).json();
+    const box = document.getElementById("chatlog");
+    const jump = !!(forceLatest || chatJumpLatest);
+    const stick = jump || chatNearBottom() || (streamState && !streamState.done);
+    const items = data.items || [];
+    let html = items.map(it => {
+      const who = it.role === "user" ? "你" : (it.label || "Ada");
+      const cls = it.role === "user" ? "user" : "ada";
+      const when = `${it.day || ""} ${it.time || ""}`.trim();
+      const body = cls === "user" ? esc(it.text || "") : mdToHtml(it.text || "");
+      return `<div class="msg ${cls}"><div class="who">${who} · ${when}</div><div class="txt${cls === "user" ? "" : " md"}">${body}</div></div>`;
+    }).join("") || `<div class="hint">暫時未有對話。</div>`;
+    if (streamState && !streamState.done) {
+      const live = streamState.body
+        ? mdToHtml(streamState.body)
+        : "<em>正在思考中…</em>";
+      html += `<div class="msg ada live"><div class="who">Ada · 輸出中</div><div class="txt md">${live}</div></div>`;
+    }
+    box.innerHTML = html;
+    if (stick) {
+      chatJumpLatest = false;
+      scrollChatLatest();
+    }
+  } catch {}
+}
+
+async function pollStream() {
+  try {
+    const s = await (await fetch("/api/stream")).json();
+    if (!s || typeof s.seq !== "number") return;
+    const wasLive = streamState && !streamState.done;
+    const changed = s.seq !== streamState.seq || s.body !== streamState.body || s.done !== streamState.done;
+    streamState = s;
+    if (!changed) return;
+    loadChat();
+    if (s.done && wasLive) {
+      loadChat();
+      setTimeout(loadGraph, 600);
+      setTimeout(loadGraph, 3500);
+    }
+  } catch {}
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+}
+
+function inlineMd(s) {
+  let t = esc(s);
+  t = t.replace(/`([^`]+)`/g, "<code>$1</code>");
+  t = t.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  t = t.replace(/(^|[^*])\*([^*]+)\*/g, "$1<em>$2</em>");
+  t = t.replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  return t;
+}
+
+function mdTable(block) {
+  const rows = block.split("\n").map(r => r.trim()).filter(r => r.includes("|"));
+  if (rows.length < 2) return `<p>${inlineMd(block)}</p>`;
+  const cells = r => r.replace(/^\||\|$/g, "").split("|").map(c => c.trim());
+  const isSep = r => /^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?$/.test(r);
+  const head = cells(rows[0]);
+  const body = rows.slice(1).filter(r => !isSep(r));
+  const thead = `<tr>${head.map(c => `<th>${inlineMd(c)}</th>`).join("")}</tr>`;
+  const tbody = body.map(r => `<tr>${cells(r).map(c => `<td>${inlineMd(c)}</td>`).join("")}</tr>`).join("");
+  return `<div class="md-table"><table>${thead}${tbody}</table></div>`;
+}
+
+function mdToHtml(src) {
+  const raw = String(src || "").replace(/\r\n/g, "\n").trim();
+  if (!raw) return "";
+  const fences = [];
+  let text = raw.replace(/```[\w]*\n([\s\S]*?)```/g, (_, code) => {
+    fences.push(`<pre><code>${esc(code.replace(/\n$/, ""))}</code></pre>`);
+    return `\n%%FENCE${fences.length - 1}%%\n`;
+  });
+  return text.split(/\n{2,}/).map(block => {
+    const t = block.trim();
+    if (!t) return "";
+    const fm = t.match(/^%%FENCE(\d+)%%$/);
+    if (fm) return fences[Number(fm[1])] || "";
+    if (t.split("\n").filter(Boolean).every(l => l.trim().includes("|")) && t.includes("|")) return mdTable(t);
+    if (/^#{1,3}\s/m.test(t)) {
+      return t.split("\n").map(line => {
+        const m = line.match(/^(#{1,3})\s+(.*)$/);
+        if (!m) return `<p>${inlineMd(line)}</p>`;
+        return `<h${m[1].length}>${inlineMd(m[2])}</h${m[1].length}>`;
+      }).join("");
+    }
+    const lines = t.split("\n");
+    if (lines.every(l => !l.trim() || /^[-*]\s/.test(l.trim()))) {
+      return `<ul>${lines.filter(l => l.trim()).map(l => `<li>${inlineMd(l.replace(/^[-*]\s+/, ""))}</li>`).join("")}</ul>`;
+    }
+    if (lines.every(l => !l.trim() || /^\d+\.\s/.test(l.trim()))) {
+      return `<ol>${lines.filter(l => l.trim()).map(l => `<li>${inlineMd(l.replace(/^\d+\.\s+/, ""))}</li>`).join("")}</ol>`;
+    }
+    return `<p>${inlineMd(t).replace(/\n/g, "<br>")}</p>`;
+  }).join("") || `<p>${esc(raw)}</p>`;
+}
+
+let memFacts = [];
+let memPaths = [];
+let memCookies = [];
+
+async function loadMemory() {
+  try {
+    const data = await (await fetch("/api/memory")).json();
+    memFacts = data.facts || [];
+    memPaths = data.paths || [];
+    document.getElementById("facts").innerHTML = memFacts.map((f, i) =>
+      `<div class="mem-item"><span>${esc(f)}</span><button data-del-fact-i="${i}">刪除</button></div>`
+    ).join("") || `<div class="hint">未有冷記憶。</div>`;
+    document.getElementById("paths").innerHTML = memPaths.map((p, i) =>
+      `<div class="mem-item"><span>${esc(p.path)}${p.note ? "<br><em>"+esc(p.note)+"</em>" : ""}</span><button data-del-path-i="${i}">刪除</button></div>`
+    ).join("") || `<div class="hint">未有路徑記憶。</div>`;
+  } catch {}
+  try {
+    const jar = await (await fetch("/api/cookies")).json();
+    memCookies = jar.items || [];
+    const box = document.getElementById("cookies");
+    if (box) {
+      box.innerHTML = memCookies.map((c) =>
+        `<div class="mem-item"><span>${esc(c.q || "")}<br><em>${esc((c.kind || "") + " · " + (c.hits || 1) + " 次" + (c.recipe ? " · " + c.recipe : ""))}</em></span><button data-del-cookie="${esc(c.id || c.q || "")}">刪除</button></div>`
+      ).join("") || `<div class="hint">未有 Cookie。處理過嘅問題會自動記住。</div>`;
+    }
+  } catch {}
+}
+
+async function mutateMemory(body) {
+  const data = await (await fetch("/api/memory", {
+    method: "POST",
+    headers: {"Content-Type":"application/json"},
+    body: JSON.stringify(body),
+  })).json();
+  document.getElementById("memFlash").textContent = data.message || "";
+  await loadMemory();
+  await loadGraph();
+}
+
+async function mutateCookie(body) {
+  const data = await (await fetch("/api/cookies", {
+    method: "POST",
+    headers: {"Content-Type":"application/json"},
+    body: JSON.stringify(body),
+  })).json();
+  document.getElementById("memFlash").textContent = data.message || "";
+  await loadMemory();
+  await loadGraph();
+}
+
+document.getElementById("cookieClear").onclick = () => mutateCookie({ action: "clear" });
+document.getElementById("tab-mem").addEventListener("click", (e) => {
+  const fi = e.target.dataset.delFactI;
+  const pi = e.target.dataset.delPathI;
+  const ck = e.target.dataset.delCookie;
+  if (fi != null && memFacts[fi]) mutateMemory({ action: "delete", fact: memFacts[+fi] });
+  if (pi != null && memPaths[pi]) mutateMemory({ action: "delete_path", path: memPaths[+pi].path });
+  if (ck) mutateCookie({ action: "delete", id: ck });
+});
+document.getElementById("factAdd").onclick = () => {
+  const el = document.getElementById("factIn");
+  const v = el.value.trim();
+  if (!v) return;
+  el.value = "";
+  mutateMemory({ action: "add", fact: v });
+};
+document.getElementById("pathAdd").onclick = () => {
+  const el = document.getElementById("pathIn");
+  const note = document.getElementById("pathNote").value.trim();
+  const v = el.value.trim();
+  if (!v) return;
+  el.value = "";
+  mutateMemory({ action: "add_path", path: v, note });
+};
+
+async function loadConnections() {
+  try {
+    const data = await (await fetch("/api/connections")).json();
+    const box = document.getElementById("conns");
+    box.innerHTML = (data.services || []).map(s => {
+      const acts = (s.actions || []).map(a => {
+        const warn = a.id === "disconnect" ? " warn" : "";
+        return `<button data-svc="${esc(s.id)}" data-act="${esc(a.id)}" class="${warn.trim()}">${esc(a.label)}</button>`;
+      }).join("");
+      return `<div class="svc">
+        <div class="top"><i class="dot" style="background:${s.connected ? '#6dffb0' : '#c45a6a'}"></i>
+          <span class="name">${esc(s.name)}</span>
+          <span class="kind">${esc(s.kind || "")}</span>
+        </div>
+        <div class="meta">${esc(s.detail || "")}</div>
+        <div class="acts">${acts}</div>
+      </div>`;
+    }).join("");
+    if (data.message) document.getElementById("connFlash").textContent = data.message;
+  } catch {}
+}
+
+document.getElementById("tab-conn").addEventListener("click", async (e) => {
+  const btn = e.target.closest("button[data-svc]");
+  if (!btn) return;
+  document.getElementById("connFlash").textContent = "處理中…";
+  try {
+    const data = await (await fetch("/api/connections", {
+      method: "POST",
+      headers: {"Content-Type":"application/json"},
+      body: JSON.stringify({ id: btn.dataset.svc, action: btn.dataset.act }),
+    })).json();
+    document.getElementById("connFlash").textContent = data.message || "";
+    await loadConnections();
+    if (btn.dataset.act === "connect" && btn.dataset.svc === "onedrive") loadMemory();
+  } catch (err) {
+    document.getElementById("connFlash").textContent = String(err);
+  }
+});
+
+function minsOf(job) {
+  const s = Number(job.interval_s || 0);
+  if (!s) return "";
+  return Math.max(1, Math.round(s / 60));
+}
+
+async function loadAutomations() {
+  try {
+    const data = await (await fetch("/api/automations")).json();
+    const n = data.norton || {};
+    document.getElementById("autoNorton").innerHTML = `<div class="svc">
+      <div class="top"><i class="dot" style="background:${n.connected ? '#6dffb0' : (n.installed ? '#e7c06b' : '#c45a6a')}"></i>
+        <span class="name">Norton</span>
+        <span class="kind">下載掃描</span>
+      </div>
+      <div class="meta">${esc(n.detail || "")}</div>
+    </div>`;
+    document.getElementById("autoExcelHint").textContent = data.excel
+      ? ("Excel：" + data.excel)
+      : "Excel 會寫去 D 盤 workbooks。";
+    const jobs = data.jobs || [];
+    document.getElementById("autoJobs").innerHTML = jobs.map(j => {
+      const on = !!j.enabled;
+      const mins = minsOf(j);
+      const interval = j.id === "trader" ? "" : (mins
+        ? `<input class="job-int" data-job="${esc(j.id)}" data-act="interval" type="number" min="1" value="${mins}" title="分鐘">`
+        : "");
+      const hour = j.id === "plan"
+        ? `<input class="job-int" data-job="${esc(j.id)}" data-act="hour" type="number" min="0" max="23" value="${Number(j.hour||8)}" title="鐘點">`
+        : "";
+      return `<div class="svc">
+        <div class="top"><i class="dot" style="background:${on ? '#6dffb0' : '#c45a6a'}"></i>
+          <span class="name">${esc(j.name || j.id)}</span>
+          <span class="kind">${esc(j.kind || "")}</span>
+        </div>
+        <div class="meta">${esc(j.detail || j.message || "")}${j.last_run ? " · 上次 " + esc(j.last_run) : ""}</div>
+        <div class="acts">
+          <button data-job="${esc(j.id)}" data-act="toggle" class="${on ? "on" : ""}">${on ? "關閉" : "開啓"}</button>
+          ${interval}${hour}
+          <button data-job="${esc(j.id)}" data-act="remove" class="warn">移除</button>
+        </div>
+      </div>`;
+    }).join("") || `<div class="hint">未有自動化。</div>`;
+    const hidden = data.hidden || [];
+    if (hidden.length) {
+      document.getElementById("autoJobs").innerHTML += hidden.map(j => `<div class="svc">
+        <div class="top"><span class="name">${esc(j.name || j.id)}</span><span class="kind">已移除</span></div>
+        <div class="acts"><button data-job="${esc(j.id)}" data-act="restore">加返</button></div>
+      </div>`).join("");
+    }
+    const skills = data.skills || [];
+    document.getElementById("autoSkills").innerHTML = skills.map(s => {
+      const st = s.status || "pending";
+      const busy = st === "installing" || st === "scanning" || st === "approved";
+      const progress = s.progress || (busy ? "下載／掃描中" : "");
+      const err = s.last_error ? `<br>${esc(s.last_error)}` : "";
+      const acts = busy
+        ? `<span class="kind">${esc(progress || "處理中")}</span>`
+        : `<button data-skill="${esc(s.id)}" data-act="approve" class="on">批准下載</button>
+           <button data-skill="${esc(s.id)}" data-act="reject" class="warn">拒絕</button>`;
+      const dot = busy ? "#7ecbff" : "#e7c06b";
+      return `<div class="svc">
+      <div class="top"><i class="dot" style="background:${dot}"></i>
+        <span class="name">${esc(s.name || "")}</span>
+        <span class="kind">${esc(s.category || "")} · 風險${esc(s.risk || "")}${busy ? " · " + esc(st) : ""}</span>
+      </div>
+      <div class="meta">${esc(s.purpose || "")}${progress ? "<br>" + esc(progress) : ""}${err}<br><a href="${esc(s.url || "#")}" target="_blank" rel="noopener">${esc(s.full_name || s.url || "")}</a></div>
+      <div class="acts">${acts}</div>
+    </div>`;
+    }).join("") || `<div class="hint">未有待批准技能。撳「去 GitHub 搵」。</div>`;
+    if (data.message) document.getElementById("autoFlash").textContent = data.message;
+  } catch {}
+}
+
+async function mutateAuto(body) {
+  document.getElementById("autoFlash").textContent = "處理中…";
+  try {
+    const data = await (await fetch("/api/automations", {
+      method: "POST",
+      headers: {"Content-Type":"application/json"},
+      body: JSON.stringify(body),
+    })).json();
+    document.getElementById("autoFlash").textContent = data.message || "";
+    await loadAutomations();
+    if (body.action === "approve" && body.id) {
+      for (let i = 0; i < 40; i++) {
+        await new Promise(r => setTimeout(r, 1500));
+        await loadAutomations();
+        const snap = await (await fetch("/api/automations")).json();
+        const still = (snap.skills || []).find(s => s.id === body.id);
+        if (!still || !["installing", "scanning", "approved"].includes(still.status || "")) {
+          document.getElementById("autoFlash").textContent = still && still.last_error
+            ? still.last_error
+            : (still ? (still.progress || data.message || "") : (data.message || "已安裝，Ada 已進化。"));
+          await loadGraph();
+          break;
+        }
+        document.getElementById("autoFlash").textContent = still.progress || "下載／掃描中…";
+      }
+    }
+  } catch (err) {
+    document.getElementById("autoFlash").textContent = String(err);
+  }
+}
+
+document.getElementById("tab-auto").addEventListener("click", (e) => {
+  const t = e.target;
+  if (t.dataset.job && t.dataset.act === "toggle") mutateAuto({ action: "toggle", id: t.dataset.job });
+  if (t.dataset.job && t.dataset.act === "remove") mutateAuto({ action: "remove", id: t.dataset.job });
+  if (t.dataset.job && t.dataset.act === "restore") mutateAuto({ action: "restore", id: t.dataset.job });
+  if (t.dataset.skill && t.dataset.act === "approve") mutateAuto({ action: "approve", id: t.dataset.skill });
+  if (t.dataset.skill && t.dataset.act === "reject") mutateAuto({ action: "reject", id: t.dataset.skill });
+});
+document.getElementById("tab-auto").addEventListener("change", (e) => {
+  const t = e.target;
+  if (!t.dataset.job) return;
+  if (t.dataset.act === "interval") mutateAuto({ action: "set_interval", id: t.dataset.job, minutes: Number(t.value) });
+  if (t.dataset.act === "hour") mutateAuto({ action: "set_interval", id: t.dataset.job, hour: Number(t.value), minutes: 1440 });
+});
+document.getElementById("autoAdd").onclick = () => {
+  const name = document.getElementById("autoName").value.trim();
+  const minutes = Number(document.getElementById("autoEvery").value || 60);
+  const message = document.getElementById("autoMsg").value.trim();
+  if (!name) return;
+  document.getElementById("autoName").value = "";
+  document.getElementById("autoMsg").value = "";
+  mutateAuto({ action: "add", name, minutes, message });
+};
+document.getElementById("skillHunt").onclick = () => mutateAuto({ action: "discover" });
+document.getElementById("openSkillXlsx").onclick = () => mutateAuto({ action: "open_excel" });
+
+function renderTraceItem(it) {
+  const kind = it.kind || "status";
+  const clock = it.clock ? `<span class="clock">${esc(it.clock)}</span>` : "";
+  const n = Number(it.count || 1);
+  const count = n > 1 ? ` ×${n}` : "";
+  const title = `<span class="ttl">${esc(it.title || "")}${count}</span>`;
+  const detail = it.detail ? `<div class="meta">${esc(it.detail)}</div>` : "";
+  return `<div class="trace-item ${esc(kind)}">${clock}<span class="k">${esc(it.label || kind)}</span>${title}${detail}</div>`;
+}
+
+async function loadTrace(autoAlert) {
+  try {
+    const data = await (await fetch("/api/trace?since=0")).json();
+    const items = data.items || [];
+    const now = data.current || "待命";
+    const head = document.getElementById("traceHead");
+    const side = document.getElementById("traceNow");
+    if (head) head.textContent = now;
+    if (side) side.textContent = now;
+    const log = document.getElementById("traceLog");
+    if (log) {
+      log.innerHTML = items.map(renderTraceItem).join("")
+        || `<div class="hint">未有過程紀錄。Ada 處理任務時會出現 Thought / Read / Edited。</div>`;
+    }
+    const seq = Number(data.seq || 0);
+    if (autoAlert && seq > lastTraceSeq && lastTraceSeq > 0) {
+      const on = !document.getElementById("tab-trace").hidden;
+      if (!on) document.getElementById("tabTraceBtn").classList.add("alert");
+    }
+    lastTraceSeq = seq;
+    if (log && autoAlert) log.scrollTop = log.scrollHeight;
+  } catch {}
+}
+
+async function loadBrief(autoSwitch) {
+  try {
+    const b = await (await fetch("/api/brief")).json();
+    if (!b || !b.seq) return;
+    const isNew = b.seq !== lastBriefSeq;
+    lastBriefSeq = b.seq;
+    document.getElementById("briefTitle").textContent = b.title || "總結";
+    document.getElementById("briefQ").textContent = b.user ? ("問：" + b.user) : "";
+    const bodyEl = document.getElementById("briefBody");
+    bodyEl.classList.add("md");
+    bodyEl.innerHTML = mdToHtml(b.body || "");
+    const links = b.links || [];
+    document.getElementById("briefLinks").innerHTML = links.map(l =>
+      `<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.title || l.url)}</a>`
+    ).join("");
+    document.getElementById("briefHint").textContent = links.length
+      ? "相關連結喺下面，撳先會打開。"
+      : "深度分析、搜尋結果同相關連結會出現喺呢度，唔會再彈額外視窗。";
+    if (isNew && autoSwitch) {
+      const onBrief = !document.getElementById("tab-brief").hidden;
+      if (!onBrief) document.getElementById("tabBriefBtn").classList.add("alert");
+      selectTab("brief");
+    }
+  } catch {}
+}
+
+async function pollTraffic() {
+  try {
+    const t = await (await fetch("/api/traffic?since=" + trafficSeq)).json();
+    adaState = t.state || adaState;
+    trafficSeq = t.seq || trafficSeq;
+    for (const p of t.pulses || []) {
+      trafficSeq = Math.max(trafficSeq, p.seq || 0);
+      const n = findNode(p);
+      const kind = p.kind || "read";
+      if (n && /^(read|write|create|integrate)$/.test(kind)) {
+        applyOpFlow(n, kind, p.intensity || 1);
+      } else {
+        boost(n, p.intensity || 1, kind);
+      }
+      if (p.extra) {
+        const extraNode = nodes.find(nn => (nn.path || "").length && (p.extra.includes(nn.path) || (nn.path && nn.path.includes(p.extra))));
+        if (extraNode && extraNode !== n) {
+          if (/^(read|write|create|integrate)$/.test(kind)) applyOpFlow(extraNode, kind, (p.intensity || 1) * 0.9);
+          else boost(extraNode, (p.intensity || 1) * 0.9, kind);
+        }
+      }
+    }
+  } catch {}
+}
+
+function tick() {
+  const kRep = Number(document.getElementById("repel").value);
+  const kLen = Number(document.getElementById("linklen").value);
+  const vis = nodes.filter(n => !hidden.has(groupOf(n)));
+  for (let i = 0; i < vis.length; i++) {
+    const a = vis[i];
+    for (let j = i + 1; j < vis.length; j++) {
+      const b = vis[j];
+      let dx = a.x - b.x, dy = a.y - b.y;
+      let d2 = dx*dx + dy*dy || 1;
+      const f = (kRep * (a.val||6) * (b.val||6)) / d2;
+      const d = Math.sqrt(d2);
+      dx /= d; dy /= d;
+      a.vx += dx * f; a.vy += dy * f;
+      b.vx -= dx * f; b.vy -= dy * f;
+    }
+  }
+  for (const l of links) {
+    if (hidden.has(groupOf(l.a)) || hidden.has(groupOf(l.b))) continue;
+    let dx = l.b.x - l.a.x, dy = l.b.y - l.a.y;
+    const d = Math.sqrt(dx*dx + dy*dy) || 1;
+    const want = kLen + ((l.a.val||6)+(l.b.val||6));
+    const f = (d - want) * 0.012;
+    dx /= d; dy /= d;
+    l.a.vx += dx * f; l.a.vy += dy * f;
+    l.b.vx -= dx * f; l.b.vy -= dy * f;
+  }
+  const cx = W/2, cy = H/2;
+  for (const n of vis) {
+    n.vx += (cx - n.x) * 0.0008;
+    n.vy += (cy - n.y) * 0.0008;
+    if (n.type === "super") {
+      n.vx += (cx - n.x) * 0.0012;
+      n.vy += (cy - n.y) * 0.0012;
+    }
+    n.vx *= 0.86; n.vy *= 0.86;
+    n.x += n.vx; n.y += n.vy;
+    n.heat = (n.heat || 0) * 0.965;
+  }
+  if (adaState === "thinking") {
+    trickle(["super:ada", "super:grok", "super:memory", "super:cookie"], 0.045);
+    if (liveBranch.length > 1 && /^(read|write|create|integrate)$/.test(liveKind)) {
+      const chain = liveBranch.map(id => nodes.find(n => n.id === id)).filter(Boolean);
+      flowChain(chain, 0.28, liveKind);
+    }
+  } else if (adaState === "speaking") {
+    trickle(["super:ada"], 0.03);
+  } else {
+    liveBranch = [];
+    liveKind = "think";
+  }
+  for (const l of links) l.flow = (l.flow || 0) * 0.972;
+}
+
+function drawUniverse() {
+  ctx.fillStyle = "#02040a";
+  ctx.fillRect(0, 0, W, H);
+  const t = performance.now() / 1000;
+  for (const nb of NEBULAE) {
+    const ox = camX * 0.14;
+    const oy = camY * 0.14;
+    const x = nb.x * W - ox;
+    const y = nb.y * H - oy;
+    const r = nb.r * Math.max(W, H);
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, `rgba(${nb.c[0]},${nb.c[1]},${nb.c[2]},${nb.a})`);
+    g.addColorStop(0.55, `rgba(${nb.c[0]},${nb.c[1]},${nb.c[2]},${nb.a * 0.35})`);
+    g.addColorStop(1, "rgba(2,4,10,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  for (const s of STARS) {
+    const par = 0.16 + s.z * 0.48;
+    let x = (s.x * W - camX * par) % W;
+    let y = (s.y * H - camY * par) % H;
+    if (x < 0) x += W;
+    if (y < 0) y += H;
+    const tw = 0.28 + 0.72 * (0.5 + 0.5 * Math.sin(t * (0.5 + s.z * 1.4) + s.tw));
+    ctx.fillStyle = `rgba(${s.c[0]},${s.c[1]},${s.c[2]},${tw})`;
+    ctx.beginPath();
+    ctx.arc(x, y, s.r * (0.55 + s.z * 0.9) * devicePixelRatio * 0.7, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function draw() {
+  applyCam();
+  drawUniverse();
+
+  ctx.save();
+  ctx.translate(camX, camY);
+  ctx.scale(camS, camS);
+
+  const now = performance.now() / 1000;
+  for (const l of links) {
+    if (hidden.has(groupOf(l.a)) || hidden.has(groupOf(l.b))) continue;
+    const flow = l.flow || 0;
+    ctx.lineWidth = (1 + flow * 3.2) / camS;
+    ctx.strokeStyle = flow > 0.08
+      ? `rgba(79,210,255,${0.16 + flow * 0.55})`
+      : "rgba(140,170,190,.18)";
+    ctx.beginPath();
+    ctx.moveTo(l.a.x, l.a.y);
+    ctx.lineTo(l.b.x, l.b.y);
+    ctx.stroke();
+    if (flow < 0.06) continue;
+    const from = l.from === l.b ? l.b : l.a;
+    const to = from === l.a ? l.b : l.a;
+    const nPack = 2 + Math.floor(flow * 5);
+    const speed = 0.28 + flow * 1.85;
+    for (let i = 0; i < nPack; i++) {
+      const t = (now * speed + i / nPack) % 1;
+      const x = from.x + (to.x - from.x) * t;
+      const y = from.y + (to.y - from.y) * t;
+      ctx.beginPath();
+      ctx.fillStyle = `rgba(190,245,255,${0.35 + flow * 0.6})`;
+      ctx.shadowColor = "#4fd2ff";
+      ctx.shadowBlur = 12;
+      ctx.arc(x, y, (2.1 + flow * 2.8) / camS, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+  }
+  for (const n of nodes) {
+    if (hidden.has(groupOf(n))) continue;
+    const heat = n.heat || 0;
+    const r = 4 + (n.val || 6) * 0.55;
+    const pulse = (n === selected) ? 1.35 : 1 + heat * 0.28;
+    ctx.beginPath();
+    ctx.fillStyle = colorOf(n);
+    ctx.shadowColor = colorOf(n);
+    ctx.shadowBlur = (n.type === "super" || n === selected || heat > 0.2) ? 28 + heat * 18 : 10;
+    ctx.arc(n.x, n.y, r * pulse, 0, Math.PI*2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    if ((n.val || 0) >= 8 || n === selected || n === hover || heat > 0.35) {
+      ctx.fillStyle = "rgba(230,245,255,.9)";
+      ctx.font = `${12}px Segoe UI`;
+      ctx.fillText(n.label, n.x + r + 4, n.y + 4);
+    }
+  }
+  ctx.restore();
+}
+
+function loop() {
+  tick(); draw();
+  requestAnimationFrame(loop);
+}
+
+function pick(x, y) {
+  x = (x * devicePixelRatio - camX) / camS;
+  y = (y * devicePixelRatio - camY) / camS;
+  let best = null, bestD = 22;
+  for (const n of nodes) {
+    if (hidden.has(groupOf(n))) continue;
+    const d = Math.hypot(n.x - x, n.y - y);
+    const r = 6 + (n.val || 6);
+    if (d < r + 8 && d < bestD + r) { best = n; bestD = d; }
+  }
+  return best;
+}
+canvas.addEventListener("mousemove", (e) => {
+  if (panning) return;
+  hover = pick(e.clientX, e.clientY);
+  canvas.style.cursor = hover ? "pointer" : "grab";
+});
+canvas.addEventListener("mousedown", (e) => {
+  if (e.button !== 1) return;
+  e.preventDefault();
+  panning = true;
+  panLastX = e.clientX;
+  panLastY = e.clientY;
+  canvas.classList.add("grabbing");
+});
+addEventListener("mousemove", (e) => {
+  if (!panning) return;
+  const dx = (e.clientX - panLastX) * devicePixelRatio;
+  const dy = (e.clientY - panLastY) * devicePixelRatio;
+  panLastX = e.clientX;
+  panLastY = e.clientY;
+  camX += dx; camY += dy;
+  camXT += dx; camYT += dy;
+});
+addEventListener("mouseup", () => {
+  if (!panning) return;
+  panning = false;
+  canvas.classList.remove("grabbing");
+});
+canvas.addEventListener("auxclick", (e) => {
+  if (e.button === 1) e.preventDefault();
+});
+canvas.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  const factor = e.deltaY < 0 ? 1.09 : 1 / 1.09;
+  const next = Math.min(4.4, Math.max(0.32, camST * factor));
+  const mx = e.clientX * devicePixelRatio;
+  const my = e.clientY * devicePixelRatio;
+  const wx = (mx - camXT) / camST;
+  const wy = (my - camYT) / camST;
+  camST = next;
+  camXT = mx - wx * camST;
+  camYT = my - wy * camST;
+}, { passive: false });
+canvas.addEventListener("click", (e) => {
+  if (panning) return;
+  selected = pick(e.clientX, e.clientY);
+  if (!selected) {
+    document.getElementById("insp").textContent = "點選一個節點。中鍵可平移宇宙。";
+    return;
+  }
+  focusTo(selected);
+});
+
+function sendAsk() {
+  const el = document.getElementById("cmd");
+  const q = el.value.trim();
+  if (!q) return;
+  el.value = "";
+  streamState = { seq: (streamState.seq || 0) + 1, user: q, body: "", done: false };
+  fetch("/api/ask", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({q}) });
+  document.getElementById("sub").textContent = `已交俾 ${brainLabel}。`;
+  loadChat(true);
+  setTimeout(loadGraph, 2500);
+  setTimeout(loadGraph, 8000);
+}
+document.getElementById("cmd").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || e.shiftKey) return;
+  e.preventDefault();
+  sendAsk();
+});
+document.getElementById("muteBtn").addEventListener("click", async () => {
+  const next = !ttsMuted;
+  applyMuteUi(next);
+  try {
+    const r = await (await fetch("/api/mute", {
+      method: "POST",
+      headers: {"Content-Type":"application/json"},
+      body: JSON.stringify({mute: next}),
+    })).json();
+    applyMuteUi(!!r.mute);
+  } catch {
+    applyMuteUi(!next);
+  }
+});
+
+async function pollFocus() {
+  try {
+    const f = await (await fetch("/api/focus")).json();
+    if (!f || !f.label || f.ts === lastFocusTs) return;
+    lastFocusTs = f.ts;
+    const q = String(f.label).toLowerCase();
+    const n = nodes.find(nn => String(nn.label||"").toLowerCase().includes(q) || q.includes(String(nn.label||"").toLowerCase()));
+    if (n) focusTo(n);
+  } catch {}
+}
+
+function initChatResize() {
+  const dock = document.getElementById("chatDock");
+  const handle = document.getElementById("chatResize");
+  if (!dock || !handle) return;
+  const KEY = "ada-chat-h";
+  const MIN = 72;
+  const maxH = () => Math.max(MIN, Math.floor(innerHeight * 0.62));
+  let h = Number(localStorage.getItem(KEY));
+  if (!Number.isFinite(h) || h < MIN) h = 200;
+  const apply = (v) => {
+    h = Math.max(MIN, Math.min(maxH(), Math.round(v)));
+    dock.style.height = h + "px";
+    try { localStorage.setItem(KEY, String(h)); } catch {}
+  };
+  apply(h);
+  let drag = false, startY = 0, startH = 0;
+  handle.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    drag = true;
+    startY = e.clientY;
+    startH = h;
+    handle.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+  handle.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    apply(startH + (startY - e.clientY));
+  });
+  handle.addEventListener("pointerup", () => { drag = false; });
+  handle.addEventListener("pointercancel", () => { drag = false; });
+  handle.addEventListener("dblclick", () => apply(h > 140 ? MIN : 220));
+  addEventListener("resize", () => apply(h));
+}
+
+initChatResize();
+loadGraph();
+loadStatus();
+loadChat();
+loadMemory();
+loadConnections();
+loadAutomations();
+loadTrace(false);
+loadBrief(false);
+setInterval(loadStatus, 4000);
+setInterval(pollFocus, 1800);
+setInterval(pollTraffic, 450);
+setInterval(loadChat, 2500);
+setInterval(pollStream, 400);
+setInterval(loadGraph, 20000);
+setInterval(loadConnections, 5000);
+setInterval(loadAutomations, 8000);
+setInterval(() => loadTrace(true), 800);
+setInterval(() => loadBrief(true), 1200);
+loop();
+</script>
+</body>
+</html>
